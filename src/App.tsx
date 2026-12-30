@@ -1,16 +1,20 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 
-interface PlanetData {
+interface CelestialBody {
   name: string;
   color: string;
-  radius: number;
-  orbitRadius: number;
-  speed: number;
   diameter: string;
   distance: string;
   period: string;
   type: string;
   temp: string;
+  extra?: { label: string; value: string }[];
+}
+
+interface PlanetData extends CelestialBody {
+  radius: number;
+  orbitRadius: number;
+  speed: number;
   hasRings?: boolean;
   currentX?: number;
   currentY?: number;
@@ -23,6 +27,22 @@ interface Star {
   opacity: number;
   twinkleSpeed: number;
 }
+
+const SUN_DATA: CelestialBody = {
+  name: "Солнце",
+  color: "#ffcc00",
+  diameter: "1 392 700 км",
+  distance: "—",
+  period: "—",
+  type: "Жёлтый карлик (G2V)",
+  temp: "5 500°C (поверхность)",
+  extra: [
+    { label: "Возраст", value: "~4.6 млрд лет" },
+    { label: "Масса", value: "1.989 × 10³⁰ кг" },
+    { label: "Состав", value: "73% водород, 25% гелий" },
+    { label: "Светимость", value: "3.828 × 10²⁶ Вт" },
+  ],
+};
 
 const planetsData: PlanetData[] = [
   {
@@ -147,6 +167,7 @@ export default function App() {
   const [showOrbits, setShowOrbits] = useState(true);
   const [showLabels, setShowLabels] = useState(true);
   const [selectedPlanet, setSelectedPlanet] = useState<number | null>(null);
+  const [isSunSelected, setIsSunSelected] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
 
   const timeRef = useRef(0);
@@ -155,6 +176,7 @@ export default function App() {
   const showOrbitsRef = useRef(showOrbits);
   const showLabelsRef = useRef(showLabels);
   const selectedPlanetRef = useRef(selectedPlanet);
+  const isSunSelectedRef = useRef(isSunSelected);
   const planetsRef = useRef<PlanetData[]>(planetsData.map((p) => ({ ...p })));
   const starsRef = useRef<Star[]>([]);
   const animFrameRef = useRef<number>(0);
@@ -165,6 +187,7 @@ export default function App() {
   useEffect(() => { showOrbitsRef.current = showOrbits; }, [showOrbits]);
   useEffect(() => { showLabelsRef.current = showLabels; }, [showLabels]);
   useEffect(() => { selectedPlanetRef.current = selectedPlanet; }, [selectedPlanet]);
+  useEffect(() => { isSunSelectedRef.current = isSunSelected; }, [isSunSelected]);
 
   const generateStars = useCallback((w: number, h: number) => {
     const stars: Star[] = [];
@@ -248,6 +271,25 @@ export default function App() {
     ctx.arc(cx, cy, coronaSize, 0, Math.PI * 2);
     ctx.fillStyle = coronaGrad;
     ctx.fill();
+
+    // Sun selection highlight
+    if (isSunSelectedRef.current) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, 28, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.7)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Sun label
+    if (showLabelsRef.current) {
+      ctx.font = "11px 'Segoe UI', sans-serif";
+      ctx.fillStyle = "rgba(255, 220, 100, 0.8)";
+      ctx.textAlign = "center";
+      ctx.fillText("Солнце", cx, cy - 32);
+    }
 
     // Planets sorted by depth
     const sorted = planets.map((p, i) => {
@@ -378,7 +420,22 @@ export default function App() {
     const rect = canvas.getBoundingClientRect();
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
+    const cx = canvas.width / 2;
+    const cy = canvas.height / 2;
 
+    // Check Sun click first (radius 22 + margin)
+    const sunDx = mx - cx;
+    const sunDy = my - cy;
+    const sunDist = Math.sqrt(sunDx * sunDx + sunDy * sunDy);
+
+    if (sunDist < 30) {
+      setIsSunSelected(true);
+      setSelectedPlanet(null);
+      setShowInfo(true);
+      return;
+    }
+
+    // Check planet clicks
     let found = -1;
     planetsRef.current.forEach((planet, index) => {
       if (planet.currentX !== undefined && planet.currentY !== undefined) {
@@ -392,14 +449,31 @@ export default function App() {
 
     if (found >= 0) {
       setSelectedPlanet(found);
+      setIsSunSelected(false);
       setShowInfo(true);
     } else {
       setSelectedPlanet(null);
+      setIsSunSelected(false);
       setShowInfo(false);
     }
   }, []);
 
-  const currentPlanet = selectedPlanet !== null ? planetsData[selectedPlanet] : null;
+  const currentBody: CelestialBody | null = isSunSelected
+    ? SUN_DATA
+    : selectedPlanet !== null
+      ? planetsData[selectedPlanet]
+      : null;
+
+  const infoRows = currentBody
+    ? [
+        { label: "Диаметр", value: currentBody.diameter },
+        { label: "Расстояние от Солнца", value: currentBody.distance },
+        { label: "Орбитальный период", value: currentBody.period },
+        { label: "Тип", value: currentBody.type },
+        { label: "Температура", value: currentBody.temp },
+        ...(currentBody.extra || []),
+      ]
+    : [];
 
   return (
     <div className="relative w-full h-full bg-black overflow-hidden">
@@ -416,16 +490,16 @@ export default function App() {
           Солнечная Система
         </h1>
         <p className="text-[13px] text-[rgba(150,180,255,0.5)] mt-1">
-          Нажмите на планету для получения информации
+          Нажмите на Солнце или планету для получения информации
         </p>
       </div>
 
       {/* Info Panel */}
-      {showInfo && currentPlanet && (
+      {showInfo && currentBody && (
         <div className="info-panel-enter absolute top-5 right-5 bg-[rgba(10,10,40,0.92)] border border-[rgba(100,150,255,0.4)] rounded-2xl p-6 min-w-[280px] z-50"
           style={{ backdropFilter: "blur(10px)" }}>
           <button
-            onClick={() => { setShowInfo(false); setSelectedPlanet(null); }}
+            onClick={() => { setShowInfo(false); setSelectedPlanet(null); setIsSunSelected(false); }}
             className="absolute top-3 right-4 text-[rgba(200,220,255,0.6)] hover:text-white text-xl transition-colors bg-transparent border-none cursor-pointer"
           >
             ×
@@ -433,20 +507,18 @@ export default function App() {
           <h2 className="text-xl font-medium mb-4 flex items-center gap-2.5">
             <span
               className="inline-block w-4 h-4 rounded-full"
-              style={{ background: currentPlanet.color }}
+              style={{
+                background: isSunSelected
+                  ? "radial-gradient(circle, #fff 0%, #ffcc00 50%, #ff6600 100%)"
+                  : currentBody.color,
+              }}
             />
-            {currentPlanet.name}
+            {currentBody.name}
           </h2>
-          {[
-            { label: "Диаметр", value: currentPlanet.diameter },
-            { label: "Расстояние от Солнца", value: currentPlanet.distance },
-            { label: "Орбитальный период", value: currentPlanet.period },
-            { label: "Тип планеты", value: currentPlanet.type },
-            { label: "Температура поверхности", value: currentPlanet.temp },
-          ].map((row) => (
+          {infoRows.map((row) => (
             <div key={row.label} className="flex justify-between py-2 border-b border-[rgba(100,150,255,0.1)]">
               <span className="text-[13px] text-[rgba(180,200,255,0.7)]">{row.label}</span>
-              <span className="text-sm font-medium text-white">{row.value}</span>
+              <span className="text-sm font-medium text-white text-right">{row.value}</span>
             </div>
           ))}
         </div>
